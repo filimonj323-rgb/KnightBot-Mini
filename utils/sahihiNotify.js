@@ -45,7 +45,7 @@ function clean(s, n = 80) {
   return String(s == null ? '' : s).replace(/[\r\n\t*_~`]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
 }
 
-const EVENTS = ['pdf.downloaded', 'topup.success', 'topup.failed', 'bonus.admin'];
+const EVENTS = ['pdf.downloaded', 'topup.success', 'topup.failed', 'bonus.admin', 'bonus.welcome'];
 const tsh = (n) => 'Tsh ' + Number(n).toLocaleString('en-US');
 const hasNum = (v) => v != null && v !== '' && Number.isFinite(Number(v));
 
@@ -65,6 +65,15 @@ function buildText(b) {
       if (hasNum(b.amount)) L.push(`Ombi la ${tsh(b.amount)} halikufanikiwa. Hakuna kiasi kilichokatwa kwenye salio lako la Sahihi.`);
       L.push('', 'Jaribu tena:', '• Hakikisha una salio la kutosha kwenye simu', '• Thibitisha kwa PIN ukiombwa', '• Ukikatwa pesa lakini salio halijaongezeka, tuandikie na utapata msaada.');
       break;
+    case 'bonus.welcome': { // arifa ya kukaribisha + link; PHP inasubiri jibu la `sent` ndipo itoe bonus
+      L.push('🎁 *Karibu Sahihi!*', '');
+      L.push(`✅ Zawadi yako ya *${tsh(hasNum(b.amount) ? b.amount : 2000)}* imeingia kwenye salio lako.`);
+      L.push(`⏳ Itumie ndani ya *saa ${hasNum(b.hours) ? Number(b.hours) : 24}* — ikipita, inaisha.`);
+      L.push('', 'Weka sahihi kwenye PDF, hariri picha na tengeneza passport photo kwa urahisi.');
+      const link = String(b.link || '').trim();
+      if (/^https:\/\/[^\s]{4,200}$/.test(link)) L.push('', '👉 Anza hapa:', link);
+      break;
+    }
     case 'bonus.admin':
       L.push('🎁 *Umepata zawadi!*', '');
       if (hasNum(b.amount)) L.push(`✨ Umeongezewa *${tsh(b.amount)}* kama bonus`);
