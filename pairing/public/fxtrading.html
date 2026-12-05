@@ -587,6 +587,19 @@
         <div class="muted" style="font-size:11px; margin:8px 0 0;">Lag ya juu: actual ikionekana baada ya dakika hizi tangu release, bot haiingii. Mwendo wa juu: bei ikishasogea % hii kuelekea upande wa trade tangu release, bot haiingii (0 = zima kinga hii).</div>
         <label style="display:flex; align-items:center; gap:8px; margin:12px 0 6px; cursor:pointer; font-size:12px;"><input type="checkbox" id="nMedium" style="width:auto; margin:0;" /> Jumuisha pia matukio ya Medium impact</label>
         <label style="display:flex; align-items:center; gap:8px; margin:0 0 12px; cursor:pointer; font-size:12px; color:var(--red);"><input type="checkbox" id="nReal" style="width:auto; margin:0;" /> 🔴 Ruhusu kufanya trade kwenye akaunti ya REAL (pesa halisi)</label>
+        <div class="section-label" style="margin-top:14px;">⚡ Momentum (kuingia kabla actual kutoka)</div>
+        <div class="muted" style="font-size:11px; margin:2px 0 8px;">Bot inaanza kupima mwendo wa bei kwenye jozi zote zenye currency ya habari dakika chache KABLA ya release (na hadi actual ionekane). Mwendo wazi ukigunduliwa na haujaenda mbali, inaingia mapema na trade inafungwa na SL/TP tu (si kwa muda, wala actual ikipingana). Inahitaji News Trading iwe IMEWASHWA. Anza na DEMO.</div>
+        <label style="display:flex; align-items:center; gap:8px; margin:6px 0; cursor:pointer; font-size:12px;"><input type="checkbox" id="nMom" style="width:auto; margin:0;" /> Washa Momentum</label>
+        <div class="grid" style="display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:10px;">
+          <div><label>Stake ya Momentum ($)</label><input type="number" id="nMomStake" min="1" step="0.5" /></div>
+          <div><label>Stop Loss ($)</label><input type="number" id="nMomSl" min="0.01" step="0.5" /></div>
+          <div><label>Take Profit ($)</label><input type="number" id="nMomTp" min="0.01" step="0.5" /></div>
+          <div><label>Anza dakika ngapi kabla</label><input type="number" id="nMomPre" min="1" max="15" step="1" /></div>
+          <div><label>Dirisha la kupima (dk)</label><input type="number" id="nMomLook" min="1" max="10" step="1" /></div>
+          <div><label>Mwendo wa chini (%)</label><input type="number" id="nMomMin" min="0.005" max="1" step="0.005" /></div>
+          <div><label>Mwendo wa juu (%) — zaidi ya hapa umeshaenda mbali</label><input type="number" id="nMomMax" min="0.02" max="2" step="0.01" /></div>
+        </div>
+        <label style="display:flex; align-items:center; gap:8px; margin:10px 0 12px; cursor:pointer; font-size:12px; color:var(--red);"><input type="checkbox" id="nMomReal" style="width:auto; margin:0;" /> 🔴 Ruhusu Momentum pia kwenye REAL (inahitaji "Ruhusu REAL" hapo juu)</label>
         <button class="primary" onclick="newsSave(this)">💾 Hifadhi Mipangilio</button>
       </div>
 
@@ -2102,6 +2115,15 @@
     document.getElementById('nMove').value = c.maxMovePct;
     document.getElementById('nMedium').checked = !!c.includeMedium;
     document.getElementById('nReal').checked = !!c.allowReal;
+    document.getElementById('nMom').checked = !!c.momentumEnabled;
+    document.getElementById('nMomStake').value = c.momentumStake;
+    document.getElementById('nMomSl').value = c.momentumSlUsd;
+    document.getElementById('nMomTp').value = c.momentumTpUsd;
+    document.getElementById('nMomPre').value = c.momentumPreMin;
+    document.getElementById('nMomLook').value = c.momentumLookbackMin;
+    document.getElementById('nMomMin').value = c.momentumMinPct;
+    document.getElementById('nMomMax').value = c.momentumMaxPct;
+    document.getElementById('nMomReal').checked = !!c.momentumAllowReal;
   }
 
   function fmtLagS(sec) {
@@ -2237,6 +2259,9 @@
       maxHoldMin: v('nHold'), minSurprisePct: v('nSurprise'), windowMin: v('nWindow'), maxDailyLossUsd: v('nMaxLoss'),
       maxLagMin: v('nLag'), maxMovePct: v('nMove'),
       includeMedium: document.getElementById('nMedium').checked, allowReal: document.getElementById('nReal').checked,
+      momentumEnabled: document.getElementById('nMom').checked, momentumAllowReal: document.getElementById('nMomReal').checked,
+      momentumStake: v('nMomStake'), momentumSlUsd: v('nMomSl'), momentumTpUsd: v('nMomTp'),
+      momentumPreMin: v('nMomPre'), momentumLookbackMin: v('nMomLook'), momentumMinPct: v('nMomMin'), momentumMaxPct: v('nMomMax'),
     };
     if (patch.allowReal && !(newsState && newsState.config.allowReal)) {
       const ok = await askConfirm('🔴 Unaruhusu News Trading kutumia akaunti ya REAL (pesa halisi). Una uhakika?', 'Ndiyo, ruhusu REAL');
