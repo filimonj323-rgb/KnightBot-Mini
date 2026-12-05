@@ -577,7 +577,7 @@
           <div><label>Max trades wazi</label><input type="number" id="nMaxOpen" min="1" max="5" step="1" /></div>
           <div><label>Stop Loss (% ya stake)</label><input type="number" id="nSl" min="10" max="100" step="5" /></div>
           <div><label>Take Profit (% ya stake)</label><input type="number" id="nTp" min="10" max="500" step="5" /></div>
-          <div><label>Funga baada ya (dakika)</label><input type="number" id="nHold" min="1" max="120" step="1" /></div>
+          <div><label>Funga baada ya (dakika) — 0 = SL/TP tu</label><input type="number" id="nHold" min="0" max="120" step="1" /></div>
           <div><label>Surprise ya chini (%)</label><input type="number" id="nSurprise" min="1" max="500" step="1" /></div>
           <div><label>Dirisha baada ya release (dk)</label><input type="number" id="nWindow" min="1" max="30" step="1" /></div>
           <div><label>Lag ya juu ya actual (dk)</label><input type="number" id="nLag" min="1" max="30" step="1" /></div>
@@ -2185,8 +2185,9 @@
     document.getElementById('newsOpen').innerHTML = d.open.length
       ? `<div class="table-wrap" style="margin-top:10px;"><table><thead><tr><th>Jozi</th><th>Upande</th><th>Stake</th><th>SL/TP</th><th>Itafungwa</th></tr></thead><tbody>` +
         d.open.map((o) => {
-          const left = Math.max(0, Math.round((Number(o.openedAt) + Number(o.maxHoldMin) * 60000 - Date.now()) / 60000));
-          return `<tr><td>${tgEsc(o.pair)}</td><td>${o.direction === 'BUY' ? '🟢 BUY' : '🔴 SELL'}</td><td>$${fmt(o.stake)}</td><td>$${fmt(o.slUsd)} / $${fmt(o.tpUsd)}</td><td>~${left}m</td></tr>`;
+          const hold = o.maxHoldMin == null ? null : Number(o.maxHoldMin);
+          const left = hold > 0 ? Math.max(0, Math.round((Number(o.openedAt) + hold * 60000 - Date.now()) / 60000)) : null;
+          return `<tr><td>${tgEsc(o.pair)}</td><td>${o.direction === 'BUY' ? '🟢 BUY' : '🔴 SELL'}</td><td>$${fmt(o.stake)}</td><td>$${fmt(o.slUsd)} / $${fmt(o.tpUsd)}</td><td>${left == null ? 'SL/TP tu' : '~' + left + 'm'}</td></tr>`;
         }).join('') + `</tbody></table></div>`
       : `<div class="empty">Hakuna news trade iliyo wazi.</div>`;
 
@@ -2360,7 +2361,7 @@
     const c = newsState.config;
     const guards = document.getElementById('nbGuards').checked;
     const body = {
-      stake: c.stake, multiplier: c.multiplier, slPct: c.slPct, tpPct: c.tpPct, maxHoldMin: c.maxHoldMin,
+      stake: c.stake, multiplier: c.multiplier, slPct: c.slPct, tpPct: c.tpPct, maxHoldMin: c.maxHoldMin > 0 ? c.maxHoldMin : 120,
       minSurprisePct: c.minSurprisePct, includeMedium: c.includeMedium,
       maxLagMin: guards ? c.maxLagMin : 30, maxMovePct: guards ? c.maxMovePct : 0,
       daysBack: Number(document.getElementById('nbDays').value) || 90,
