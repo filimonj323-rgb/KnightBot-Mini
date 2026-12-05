@@ -1190,6 +1190,23 @@ async function handlePairingRequest(req, res) {
         return sendJson(res, 200, { ok: true, trades: await newsTrader.getHistory(q.get('limit') || 100) });
       }
       // Body: sehemu yoyote ya config (enabled, stake, multiplier, slPct, tpPct, maxHoldMin, minSurprisePct, windowMin, maxOpen, maxDailyLossUsd, allowReal, includeMedium)
+      // Trade ya habari iliyo wazi: funga / badilisha SL-TP kwa mkono (dashboard).
+      if (req.method === 'POST' && req.url === '/api/admin/fx/news/close') {
+        const body = await readJsonBody(req);
+        if (!body.contract_id) return sendJson(res, 400, { ok: false, error: 'contract_id inahitajika.' });
+        try {
+          const out = await newsTrader.closeNewsTrade(body.contract_id);
+          return sendJson(res, 200, { ok: true, ...out });
+        } catch (err) { return sendJson(res, 400, { ok: false, error: err.message }); }
+      }
+      if (req.method === 'POST' && req.url === '/api/admin/fx/news/limits') {
+        const body = await readJsonBody(req);
+        if (!body.contract_id) return sendJson(res, 400, { ok: false, error: 'contract_id inahitajika.' });
+        try {
+          await newsTrader.updateNewsLimits(body.contract_id, { stopLoss: body.stop_loss, takeProfit: body.take_profit });
+          return sendJson(res, 200, { ok: true });
+        } catch (err) { return sendJson(res, 400, { ok: false, error: err.message }); }
+      }
       if (req.method === 'POST' && req.url === '/api/admin/fx/news/config') {
         const body = await readJsonBody(req);
         try {
