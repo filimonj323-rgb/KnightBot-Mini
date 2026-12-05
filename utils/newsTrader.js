@@ -56,6 +56,7 @@ const COMMISSION_RATE_EST = Number(process.env.NEWS_COMMISSION_RATE) > 0 ? Numbe
 
 // Currency → jozi, pairDirection na kura ya surprise ziko kwenye newsLogic.js (zinashirikiwa na backtest).
 const { CURRENCY_PAIR, pairDirection, scoreEvents } = require('./newsLogic');
+const newsMomentum = require('./newsMomentum');
 const CURRENCIES = Object.keys(CURRENCY_PAIR);
 
 const DEFAULTS = {
@@ -73,6 +74,16 @@ const DEFAULTS = {
   includeMedium: false,
   maxLagMin: 3,       // actual ikionekana baada ya dakika hizi tangu release → usiingie (imechelewa)
   maxMovePct: 0.15,   // bei ishasogea % hii kuelekea upande wa trade tangu release → usiingie (0 = zima kinga)
+  // ── Momentum (kuingia KABLA actual kutoka, kwa kugundua mwendo wa bei) — IMEZIMWA kwa default ──
+  momentumEnabled: false,
+  momentumAllowReal: false,  // REAL inahitaji allowReal NA hii zote mbili
+  momentumPreMin: 5,         // anza kugundua mwendo dakika ngapi KABLA ya release
+  momentumStake: 5,          // stake ya momentum trades ($) — tofauti na News Trading ya kawaida
+  momentumSlUsd: 4,          // Stop Loss ($)
+  momentumTpUsd: 2,          // Take Profit ($)
+  momentumLookbackMin: 4,    // dirisha la kupima mwendo (dakika)
+  momentumMinPct: 0.03,      // wastani wa nguvu ya currency (%) unaohitajika ili iwe ishara
+  momentumMaxPct: 0.12,      // mwendo ukizidi % hii = umeshaenda mbali, usiingie
 };
 
 let cfg = { ...DEFAULTS };
@@ -85,6 +96,9 @@ let starting = false;
 let lastBlocked = null;               // sababu ya sasa ya kutofanya trade (kwa dashboard)
 let lastTickAt = 0;
 const handled = new Set();            // eventKey zilizoshughulikiwa
+const momentumKeys = new Set();       // eventKey ambazo tayari zina trade ya MOMENTUM (kabla ya actual)
+const momState = new Map();           // eventKey -> maelezo ya mwisho ya momentum (kuzuia kurudia ujumbe kwenye dashboard)
+let momentumBlocked = null;           // sababu ya sasa ya momentum kutofanya trade
 const newsContractIds = new Set();    // contract IDs zote za habari (auto-trader inazipuuza)
 const missCount = new Map();          // contractId -> ticks bila kupata data ya kufungwa
 const decisions = [];                 // ring buffer ya maamuzi ya mwisho (kwa dashboard)
@@ -178,7 +192,18 @@ function validateConfig(input) {
     includeMedium: c.includeMedium === true,
     maxLagMin: num(c.maxLagMin, 'Lag ya juu (dakika)', 1, 30),
     maxMovePct: num(c.maxMovePct, 'Mwendo wa juu uliopita (%)', 0, 5),
+    momentumEnabled: c.momentumEnabled === true,
+    momentumAllowReal: c.momentumAllowReal === true,
+    momentumPreMin: num(c.momentumPreMin, 'Momentum: dakika kabla ya release', 1, 15, true),
+    momentumStake: num(c.momentumStake, 'Momentum: stake ($)', MIN_STAKE_USD, Math.min(MAX_STAKE_USD, 1000)),
+    momentumSlUsd: num(c.momentumSlUsd, 'Momentum: Stop Loss ($)', 0.01, 1000),
+    momentumTpUsd: num(c.momentumTpUsd, 'Momentum: Take Profit ($)', 0.01, 5000),
+    momentumLookbackMin: num(c.momentumLookbackMin, 'Momentum: dirisha la kupima (dakika)', 1, 10, true),
+    momentumMinPct: num(c.momentumMinPct, 'Momentum: mwendo wa chini (%)', 0.005, 1),
+    momentumMaxPct: num(c.momentumMaxPct, 'Momentum: mwendo wa juu (%)', 0.02, 2),
   };
+  if (out.momentumSlUsd > out.momentumStake) throw new Error('Momentum: Stop Loss ($) haiwezi kuzidi stake ($).');
+  if (out.momentumMaxPct <= out.momentumMinPct) throw new Error('Momentum: mwendo wa juu lazima uwe mkubwa kuliko wa chini.');
   if (!ALLOWED_MULTIPLIERS.includes(out.multiplier)) {
     throw new Error(`Multiplier lazima iwe mojawapo ya: ${ALLOWED_MULTIPLIERS.join(', ')}.`);
   }
@@ -407,6 +432,9 @@ async function scanAndTrade(mode) {
       continue;
     }
 
+    // Kundi lina trade ya MOMENTUM → thibitisha / funga ikipingana / usiingie mara ya pili.
+    if (momentumKeys.has(g.key) && (await reconcileMomentum(g, ev, lag))) continue;
+
     // KINGA 1: actual ilichelewa kupita kikomo → mwendo wa habari huenda umeshaisha.
     if (lag && lag.lagSec > cfg.maxLagMin * 60) {
       const txt = `actual ilionekana ${fmtLag(lag.lagSec)} baada ya release (kikomo ${cfg.maxLagMin} dk) — imerukwa (${ev.direction} ${ev.pair})`;
@@ -451,6 +479,154 @@ async function scanAndTrade(mode) {
   }
 }
 
+// ── MOMENTUM: kuingia kabla actual kutoka, kwa kugundua mwendo wa bei ────────────────────────────
+// Makundi ya matukio yanayokaribia (ndani ya momentumPreMin) au yaliyotoka (ndani ya windowMin) ambayo actual bado haijaonekana.
+function buildUpcomingGroups(events, now) {
+  const impacts = cfg.includeMedium ? ['high', 'medium'] : ['high'];
+  const groups = new Map();
+  for (const e of events || []) {
+    if (!impacts.includes(String(e.impact).toLowerCase())) continue;
+    if (!CURRENCY_PAIR[e.country]) continue;
+    const t = new Date(e.date).getTime();
+    if (!Number.isFinite(t)) continue;
+    const minsToRelease = (t - now) / 60000;
+    if (minsToRelease > cfg.momentumPreMin || minsToRelease < -cfg.windowMin) continue;
+    const key = `${e.country}|${new Date(t).toISOString().slice(0, 16)}`;
+    if (!groups.has(key)) groups.set(key, { key, currency: e.country, t, minsToRelease, events: [] });
+    groups.get(key).events.push(e);
+  }
+  return [...groups.values()].filter((g) =>
+    !g.events.some((e) => hasValue(e.actual)) &&
+    g.events.some((e) => economicCalendar.parseNumeric(e.forecast) != null));
+}
+
+async function placeMomentum(g, pd, det, mode, dirPct) {
+  const stake = Math.min(cfg.momentumStake, MAX_STAKE_USD);
+  const slUsd = Math.max(0.01, r2(Math.min(cfg.momentumSlUsd, stake)));
+  const tpUsd = Math.max(0.01, r2(cfg.momentumTpUsd));
+  const result = await placeMultiplier({ pair: pd.pair, direction: pd.direction, stake, stopLoss: slUsd, takeProfit: tpUsd, multiplier: cfg.multiplier });
+  const slFinal = Number.isFinite(result.stop_loss) ? result.stop_loss : slUsd;
+  const tpFinal = Number.isFinite(result.take_profit) ? result.take_profit : tpUsd;
+  const dCommission = Number(result.commission);
+  const costEst = !(Number.isFinite(dCommission) && dCommission >= 0);
+  const costUsd = costEst ? Math.round(stake * cfg.multiplier * COMMISSION_RATE_EST * 10000) / 10000 : Math.round(dCommission * 10000) / 10000;
+  const id = String(result.contract_id);
+  newsContractIds.add(id);
+  momentumKeys.add(g.key);
+  const titles = '[MOMENTUM] ' + g.events.map((e) => e.title).join('; ').slice(0, 280);
+  try {
+    await db.query(
+      `INSERT INTO fx_news_trades (contractId, eventKey, currency, eventTitles, pair, direction, stake, slUsd, tpUsd, multiplier,
+         maxHoldMin, surprisePct, buyPrice, openedAt, accountMode, entryMovePct, costUsd, costEst)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(contractId) DO NOTHING`,
+      [id, g.key, g.currency, titles, pd.pair, pd.direction, stake, slFinal, tpFinal, cfg.multiplier, null, null,
+        Number(result.buy_price) || null, Date.now(), mode, dirPct, costUsd, costEst ? 1 : 0]
+    );
+  } catch (dbErr) {
+    console.error('[newsTrader] Trade ya momentum imefunguliwa lakini DB imeshindwa kuihifadhi:', dbErr.message);
+    await notify(`⚠️ Momentum trade ${pd.pair} ${pd.direction} (🆔 ${id}) imefunguliwa Deriv lakini HAIKUHIFADHIWA kwenye database (${dbErr.message}). Ifuatilie/ifunge kwa mkono.`);
+  }
+  const when = g.minsToRelease > 0 ? `dakika ${r2(g.minsToRelease)} KABLA ya release` : `dakika ${r2(-g.minsToRelease)} BAADA ya release (actual bado haijaonekana)`;
+  pushDecision('trade', `⚡ ${g.currency}: MOMENTUM ${pd.direction} ${pd.pair} — ${det.detail}`, { contractId: id });
+  await notify(
+    `⚡ *NEWS MOMENTUM TRADE* (${mode.toUpperCase()})\n\n` +
+      `Habari: *${g.currency}* — ${g.events.map((e) => e.title).join('; ').slice(0, 120)}\n` +
+      `Mwendo uligunduliwa ${when}\n` +
+      `Jozi: *${pd.pair}* ${pd.direction === 'BUY' ? '🟢 BUY' : '🔴 SELL'}\n` +
+      `📈 ${det.detail}\n` +
+      `Stake: $${r2(stake)} | SL: $${r2(slFinal)} | TP: $${r2(tpFinal)} | x${cfg.multiplier}\n` +
+      `Trade itafungwa yenyewe SL au TP ikifikiwa (haifungwi kwa muda wala actual).\n🆔 ${id}\n\n` +
+      `⚠️ Hii ni dhana ya mwendo kabla ya habari — hatari kubwa. SI ushauri wa kifedha.`
+  );
+}
+
+async function scanMomentum(mode) {
+  momentumBlocked = null;
+  if (!cfg.momentumEnabled) return;
+  if (mode === 'real' && !(cfg.allowReal && cfg.momentumAllowReal)) {
+    momentumBlocked = 'Akaunti ni REAL: Momentum inahitaji "Ruhusu REAL" NA "Momentum REAL" zote mbili.';
+    return;
+  }
+  const pnl = await dailyPnl(mode);
+  if (pnl <= -cfg.maxDailyLossUsd) { momentumBlocked = 'Hasara ya siku imefika kikomo — Momentum imesimama.'; return; }
+
+  const view = await economicCalendar.getWeekView(CURRENCIES);
+  if (!view.available) { momentumBlocked = 'Economic calendar haipatikani.'; return; }
+  const now = Date.now();
+  const groups = buildUpcomingGroups(view.events, now).filter((g) => !handled.has(g.key) && !momentumKeys.has(g.key));
+  if (!groups.length) return;
+
+  for (const g of groups) {
+    if ((await openCount(mode)) >= cfg.maxOpen) { momentumBlocked = `Trades wazi zimejaa (${cfg.maxOpen}).`; return; }
+    const pd0 = pairDirection(g.currency, true);
+    let live;
+    try { live = await getOpenPositions(); } catch (_) { momentumBlocked = 'Deriv haipatikani (positions).'; return; }
+    if (live.some((p) => String(p.symbol || '').toUpperCase() === ('frx' + pd0.pair).toUpperCase())) {
+      momentumBlocked = `${pd0.pair} ina position wazi tayari.`;
+      continue;
+    }
+
+    // Pima mwendo wa jozi zote zenye currency hii (candles za dakika 1).
+    const pairs = newsMomentum.pairsFor(g.currency, 8);
+    const moves = (await Promise.all(pairs.map(async (pair) => {
+      try {
+        const c = await getCandles(pair, '1min', cfg.momentumLookbackMin + 8);
+        const pct = newsMomentum.pctMove(c, now, cfg.momentumLookbackMin);
+        return pct == null ? null : { pair, pct };
+      } catch (_) { return null; }
+    }))).filter(Boolean);
+
+    const det = newsMomentum.detectMomentum({ currency: g.currency, moves, minPct: cfg.momentumMinPct, maxPct: cfg.momentumMaxPct });
+    const stateKey = `${det.state}|${det.bullish}`;
+    if (momState.get(g.key) !== stateKey && det.state !== 'none') {
+      momState.set(g.key, stateKey);
+      pushDecision(det.state === 'signal' ? 'info' : 'skip', `⚡ ${g.currency} (momentum, ${g.minsToRelease > 0 ? 'dk ' + r2(g.minsToRelease) + ' kabla' : 'baada ya release'}): ${det.state === 'signal' ? 'ishara — ' : det.state === 'too_far' ? 'imerukwa — ' : ''}${det.detail}`);
+    }
+    if (det.state !== 'signal') continue;
+
+    const pd = pairDirection(g.currency, det.bullish);
+    const own = moves.find((m) => m.pair === pd.pair);
+    if (!own) { momentumBlocked = `Bei ya ${pd.pair} haipatikani — sifungui momentum trade.`; continue; }
+    const dirPct = Math.round((pd.direction === 'BUY' ? own.pct : -own.pct) * 1000) / 1000;
+    if (dirPct >= cfg.momentumMaxPct) { momentumBlocked = `${pd.pair} tayari imesogea ${dirPct}% kuelekea ${pd.direction} — imerukwa.`; continue; }
+    if (dirPct <= 0) continue; // jozi yenyewe haijaenda upande wa ishara (mchanganyiko wa cross) — subiri
+
+    try {
+      await placeMomentum(g, pd, det, mode, dirPct);
+    } catch (err) {
+      console.error(`[newsTrader] Momentum: imeshindwa kufungua ${pd.pair}:`, err.message);
+      momentumKeys.add(g.key); // usijaribu tena kwa tukio hili
+      pushDecision('error', `❌ ${g.currency}: momentum ${pd.pair} imeshindwa — ${err.message}`);
+      await notify(`❌ Momentum trade ya ${pd.pair} imeshindwa: ${err.message}`);
+    }
+  }
+}
+
+/** Actual imetoka na kundi lina trade ya momentum: thibitisha / arifu ikipingana (haifungi) / usiingie mara ya pili. @returns true = kundi limeshughulikiwa */
+async function reconcileMomentum(g, ev, lag) {
+  const r = await db.query(
+    `SELECT * FROM fx_news_trades WHERE eventKey = ? AND eventTitles LIKE '[MOMENTUM]%' ORDER BY openedAt DESC LIMIT 1`, [g.key]);
+  const row = r.rows && r.rows[0];
+  if (!row) { momentumKeys.delete(g.key); return false; }
+  if (row.closedAt) {
+    await markHandled(g.key, 'momentum_done', 'trade ya momentum ilishafungwa kabla ya actual kuchambuliwa — haingii tena', lag);
+    pushDecision('info', `⚡ ${g.currency}: trade ya momentum ilishafungwa — haingii tena kwa tukio hili`);
+    return true;
+  }
+  if (row.pair !== ev.pair) return false; // si jozi ileile — acha mtiririko wa kawaida
+  if (row.direction === ev.direction) {
+    await markHandled(g.key, 'momentum_confirmed', `actual imethibitisha ${ev.direction} ${ev.pair} — ${ev.summary}`, lag);
+    pushDecision('info', `✅ ${g.currency}: actual imethibitisha trade ya momentum (${ev.direction} ${ev.pair})`);
+    await notify(`✅ *Actual imethibitisha momentum* — ${ev.direction} ${ev.pair}\n📊 ${ev.summary}\n🆔 ${row.contractId}\n_Trade inaendelea hadi SL/TP/muda._`);
+    return true;
+  }
+  // Actual inapingana — HAIFUNGI trade (inaachwa hadi SL/TP); owner anaarifiwa tu.
+  await markHandled(g.key, 'momentum_contradicted', `actual inapingana (${ev.direction} ${ev.pair}) — trade ya momentum inaendelea hadi SL/TP`, lag);
+  pushDecision('info', `⚠️ ${g.currency}: actual inapingana na momentum (${ev.direction} ${ev.pair}) — trade inaendelea hadi SL/TP`);
+  await notify(`⚠️ *Actual imepingana na momentum trade* — ${row.pair} ${row.direction} (🆔 ${row.contractId})\nActual inaelekeza ${ev.direction} ${ev.pair}.\n📊 ${ev.summary}\n_Trade haijafungwa — inaendelea hadi SL/TP. Ifunge kwa mkono ukitaka._`);
+  return true;
+}
+
 // Kundi lililoonekana bila actual na dirisha likaisha → actual HAIKUFIKA kwa wakati (feed imechelewa kupita dirisha lote).
 async function expirePending() {
   for (const [key, info] of [...pendingSeen]) {
@@ -478,7 +654,7 @@ async function recordClose(row, { closedAt, sellPrice, profit, exitType }) {
     `${p == null ? '❔' : win ? '✅' : '❌'} *NEWS TRADE IMEFUNGWA* (${String(row.accountMode || '').toUpperCase()})\n\n` +
       `Jozi: *${row.pair}* ${row.direction}\n` +
       `Matokeo: ${p == null ? 'haijulikani' : (p >= 0 ? '+' : '-') + '$' + Math.abs(p).toFixed(2)}\n` +
-      `Sababu ya kufunga: ${exitType === 'time' ? 'muda umeisha' : exitType === 'unknown' ? 'haikupatikana kwenye historia' : 'SL/TP/mkono'}\n🆔 ${row.contractId}`
+      `Sababu ya kufunga: ${exitType === 'time' ? 'muda umeisha' : exitType === 'actual_contra' ? 'actual imepingana na mwelekeo wa momentum' : exitType === 'unknown' ? 'haikupatikana kwenye historia' : 'SL/TP/mkono'}\n🆔 ${row.contractId}`
   );
 }
 
@@ -494,8 +670,9 @@ async function trackOpenTrades(mode) {
     const id = String(row.contractId);
     try {
       if (liveIds.has(id)) {
+        const isMomentum = String(row.eventTitles || '').startsWith('[MOMENTUM]'); // momentum: inafungwa na SL/TP tu
         const holdMs = Math.max(1, Number(row.maxHoldMin) || cfg.maxHoldMin) * 60000;
-        if (Date.now() - Number(row.openedAt) >= holdMs) {
+        if (!isMomentum && Date.now() - Number(row.openedAt) >= holdMs) {
           const res = await closeContractWithPnL(id);
           await recordClose(row, { closedAt: Date.now(), sellPrice: res.sold_for, profit: res.profit, exitType: 'time' });
         }
@@ -534,6 +711,7 @@ async function tick() {
     if (!cfg.enabled) { lastBlocked = null; return; }
     await expirePending();
     await scanAndTrade(mode);
+    await scanMomentum(mode);
   } catch (err) {
     console.error('[newsTrader] tick error:', err.message);
   } finally {
@@ -553,6 +731,8 @@ async function start({ sock, notifyJid } = {}) {
     for (const row of ids.rows || []) newsContractIds.add(String(row.contractId));
     const ev = await db.query('SELECT eventKey FROM fx_news_events WHERE handledAt >= ?', [Date.now() - 7 * 86400000]);
     for (const row of ev.rows || []) handled.add(String(row.eventKey));
+    const mk = await db.query(`SELECT DISTINCT eventKey FROM fx_news_trades WHERE eventTitles LIKE '[MOMENTUM]%' AND openedAt >= ?`, [Date.now() - 7 * 86400000]);
+    for (const row of mk.rows || []) momentumKeys.add(String(row.eventKey));
   } catch (err) {
     console.error('[newsTrader] Imeshindwa kuanza kutoka DB:', err.message);
   }
@@ -691,6 +871,7 @@ async function getStatus() {
     running: !!timer,
     lastTickAt,
     blocked: lastBlocked,
+    momentumBlocked,
     open,
     summary: await getSummary(mode),
     lag: await getLagStats(),
