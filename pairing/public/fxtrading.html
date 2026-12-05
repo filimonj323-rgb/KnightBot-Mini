@@ -573,33 +573,39 @@
         <div class="section-label">⚙️ Mipangilio</div>
         <div class="grid3">
           <div><label>Stake ($)</label><input type="number" id="nStake" step="0.5" min="1" /></div>
-          <div><label>Multiplier</label><select id="nMult"></select></div>
-          <div><label>Max trades wazi</label><input type="number" id="nMaxOpen" min="1" max="5" step="1" /></div>
           <div><label>Stop Loss (% ya stake)</label><input type="number" id="nSl" min="10" max="100" step="5" /></div>
           <div><label>Take Profit (% ya stake)</label><input type="number" id="nTp" min="10" max="500" step="5" /></div>
-          <div><label>Funga baada ya (dakika) — 0 = SL/TP tu</label><input type="number" id="nHold" min="0" max="120" step="1" /></div>
-          <div><label>Surprise ya chini (%)</label><input type="number" id="nSurprise" min="1" max="500" step="1" /></div>
-          <div><label>Dirisha baada ya release (dk)</label><input type="number" id="nWindow" min="1" max="30" step="1" /></div>
-          <div><label>Lag ya juu ya actual (dk)</label><input type="number" id="nLag" min="1" max="30" step="1" /></div>
-          <div><label>Mwendo wa juu uliopita (%)</label><input type="number" id="nMove" min="0" max="5" step="0.05" /></div>
+          <div><label>Max trades wazi</label><input type="number" id="nMaxOpen" min="1" max="5" step="1" /></div>
           <div><label>Hasara ya juu ya siku ($)</label><input type="number" id="nMaxLoss" min="1" step="1" /></div>
         </div>
-        <div class="muted" style="font-size:11px; margin:8px 0 0;">Lag ya juu: actual ikionekana baada ya dakika hizi tangu release, bot haiingii. Mwendo wa juu: bei ikishasogea % hii kuelekea upande wa trade tangu release, bot haiingii (0 = zima kinga hii).</div>
-        <label style="display:flex; align-items:center; gap:8px; margin:12px 0 6px; cursor:pointer; font-size:12px;"><input type="checkbox" id="nMedium" style="width:auto; margin:0;" /> Jumuisha pia matukio ya Medium impact</label>
-        <label style="display:flex; align-items:center; gap:8px; margin:0 0 12px; cursor:pointer; font-size:12px; color:var(--red);"><input type="checkbox" id="nReal" style="width:auto; margin:0;" /> 🔴 Ruhusu kufanya trade kwenye akaunti ya REAL (pesa halisi)</label>
+        <label style="display:flex; align-items:center; gap:8px; margin:12px 0; cursor:pointer; font-size:12px; color:var(--red);"><input type="checkbox" id="nReal" style="width:auto; margin:0;" /> 🔴 Ruhusu kufanya trade kwenye akaunti ya REAL (pesa halisi)</label>
+
         <div class="section-label" style="margin-top:14px;">⚡ Momentum (kuingia kabla actual kutoka)</div>
-        <div class="muted" style="font-size:11px; margin:2px 0 8px;">Bot inaanza kupima mwendo wa bei kwenye jozi zote zenye currency ya habari dakika chache KABLA ya release (na hadi actual ionekane). Mwendo wazi ukigunduliwa na haujaenda mbali, inaingia mapema na trade inafungwa na SL/TP tu (si kwa muda, wala actual ikipingana). Inahitaji News Trading iwe IMEWASHWA. Anza na DEMO.</div>
         <label style="display:flex; align-items:center; gap:8px; margin:6px 0; cursor:pointer; font-size:12px;"><input type="checkbox" id="nMom" style="width:auto; margin:0;" /> Washa Momentum</label>
-        <div class="grid" style="display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:10px;">
-          <div><label>Stake ya Momentum ($)</label><input type="number" id="nMomStake" min="1" step="0.5" /></div>
+        <div class="grid3">
+          <div><label>Stake ($)</label><input type="number" id="nMomStake" min="1" step="0.5" /></div>
           <div><label>Stop Loss ($)</label><input type="number" id="nMomSl" min="0.01" step="0.5" /></div>
           <div><label>Take Profit ($)</label><input type="number" id="nMomTp" min="0.01" step="0.5" /></div>
-          <div><label>Anza dakika ngapi kabla</label><input type="number" id="nMomPre" min="1" max="15" step="1" /></div>
-          <div><label>Dirisha la kupima (dk)</label><input type="number" id="nMomLook" min="1" max="10" step="1" /></div>
-          <div><label>Mwendo wa chini (%)</label><input type="number" id="nMomMin" min="0.005" max="1" step="0.005" /></div>
-          <div><label>Mwendo wa juu (%) — zaidi ya hapa umeshaenda mbali</label><input type="number" id="nMomMax" min="0.02" max="2" step="0.01" /></div>
         </div>
         <label style="display:flex; align-items:center; gap:8px; margin:10px 0 12px; cursor:pointer; font-size:12px; color:var(--red);"><input type="checkbox" id="nMomReal" style="width:auto; margin:0;" /> 🔴 Ruhusu Momentum pia kwenye REAL (inahitaji "Ruhusu REAL" hapo juu)</label>
+
+        <details style="margin:4px 0 14px;">
+          <summary style="cursor:pointer; font-size:12px; color:var(--muted);">⚙️ Mipangilio ya ziada (si lazima kuigusa)</summary>
+          <div class="grid3" style="margin-top:10px;">
+            <div><label>Multiplier</label><select id="nMult"></select></div>
+            <div><label>Funga baada ya (dakika) — 0 = SL/TP tu</label><input type="number" id="nHold" min="0" max="120" step="1" /></div>
+            <div><label>Surprise ya chini (%)</label><input type="number" id="nSurprise" min="1" max="500" step="1" /></div>
+            <div><label>Dirisha baada ya release (dk)</label><input type="number" id="nWindow" min="1" max="30" step="1" /></div>
+            <div><label>Lag ya juu ya actual (dk)</label><input type="number" id="nLag" min="1" max="30" step="1" /></div>
+            <div><label>Mwendo wa juu uliopita (%)</label><input type="number" id="nMove" min="0" max="5" step="0.05" /></div>
+            <div><label>Momentum: anza dk kabla</label><input type="number" id="nMomPre" min="1" max="15" step="1" /></div>
+            <div><label>Momentum: dirisha la kupima (dk)</label><input type="number" id="nMomLook" min="1" max="10" step="1" /></div>
+            <div><label>Momentum: mwendo wa chini (%)</label><input type="number" id="nMomMin" min="0.005" max="1" step="0.005" /></div>
+            <div><label>Momentum: mwendo wa juu (%)</label><input type="number" id="nMomMax" min="0.02" max="2" step="0.01" /></div>
+          </div>
+          <div class="muted" style="font-size:11px; margin:8px 0 0;">Lag ya juu: actual ikionekana baada ya dakika hizi tangu release, bot haiingii. Mwendo wa juu: bei ikishasogea % hii kuelekea upande wa trade tangu release, bot haiingii (0 = zima). Momentum inapima mwendo wa bei dakika chache KABLA ya release; trade zake zinafungwa na SL/TP tu.</div>
+          <label style="display:flex; align-items:center; gap:8px; margin:10px 0 0; cursor:pointer; font-size:12px;"><input type="checkbox" id="nMedium" style="width:auto; margin:0;" /> Jumuisha pia matukio ya Medium impact</label>
+        </details>
         <button class="primary" onclick="newsSave(this)">💾 Hifadhi Mipangilio</button>
       </div>
 
@@ -2183,11 +2189,11 @@
         `<div class="bt-stat"><div class="n ${s.grossBeforeCost >= 0 ? 'pl-pos' : 'pl-neg'}">${moneySigned(s.grossBeforeCost)}</div><div class="l">P/L kabla ya gharama</div></div>`
       : '';
     document.getElementById('newsOpen').innerHTML = d.open.length
-      ? `<div class="table-wrap" style="margin-top:10px;"><table><thead><tr><th>Jozi</th><th>Upande</th><th>Stake</th><th>SL/TP</th><th>Itafungwa</th></tr></thead><tbody>` +
+      ? `<div class="table-wrap" style="margin-top:10px;"><table><thead><tr><th>Jozi</th><th>Upande</th><th>Stake</th><th>SL/TP</th><th>Itafungwa</th><th></th></tr></thead><tbody>` +
         d.open.map((o) => {
           const hold = o.maxHoldMin == null ? null : Number(o.maxHoldMin);
           const left = hold > 0 ? Math.max(0, Math.round((Number(o.openedAt) + hold * 60000 - Date.now()) / 60000)) : null;
-          return `<tr><td>${tgEsc(o.pair)}</td><td>${o.direction === 'BUY' ? '🟢 BUY' : '🔴 SELL'}</td><td>$${fmt(o.stake)}</td><td>$${fmt(o.slUsd)} / $${fmt(o.tpUsd)}</td><td>${left == null ? 'SL/TP tu' : '~' + left + 'm'}</td></tr>`;
+          return `<tr><td>${tgEsc(o.pair)}</td><td>${o.direction === 'BUY' ? '🟢 BUY' : '🔴 SELL'}</td><td>$${fmt(o.stake)}</td><td>$${fmt(o.slUsd)} / $${fmt(o.tpUsd)}</td><td>${left == null ? 'SL/TP tu' : '~' + left + 'm'}</td><td style="white-space:nowrap;"><button class="ghost" style="font-size:11px; padding:3px 8px;" onclick="newsEditOne('${tgEsc(o.contractId)}', ${Number(o.slUsd) || 0}, ${Number(o.tpUsd) || 0})">✏️ SL/TP</button> <button class="ghost" style="font-size:11px; padding:3px 8px; color:var(--red);" onclick="newsCloseOne('${tgEsc(o.contractId)}', this)">❌ Funga</button></td></tr>`;
         }).join('') + `</tbody></table></div>`
       : `<div class="empty">Hakuna news trade iliyo wazi.</div>`;
 
@@ -2250,6 +2256,32 @@
     try { await newsPost({ enabled: turningOn }); posToast(turningOn ? '✅ News Trading imewashwa' : '⏹️ News Trading imezimwa', true); }
     catch (e) { posToast('❌ ' + e.message, false); }
     btn.disabled = false;
+    refreshNews();
+  }
+
+  async function newsCloseOne(contractId, btn) {
+    if (!(await askConfirm('Funga trade hii ya habari sasa hivi?', 'Ndiyo, funga'))) return;
+    if (btn) { btn.disabled = true; btn.textContent = 'Inafunga…'; }
+    try {
+      const r = await api('/api/admin/fx/news/close', { method: 'POST', body: JSON.stringify({ contract_id: contractId }) });
+      posToast(r.profit == null ? '✅ Trade imefungwa.' : `✅ Imefungwa. ${r.profit >= 0 ? 'Faida' : 'Hasara'}: $${Math.abs(r.profit).toFixed(2)}`, true);
+    } catch (e) { posToast('❌ Imeshindwa kufunga: ' + e.message, false); }
+    refreshNews();
+  }
+
+  async function newsEditOne(contractId, sl, tp) {
+    const slIn = prompt('Stop Loss mpya ($) — acha tupu usibadilishe.\n(Chanya = hasara ya juu; hasi = faida iliyofungwa)', sl ? String(sl) : '');
+    if (slIn === null) return;
+    const tpIn = prompt('Take Profit mpya ($) — acha tupu usibadilishe.', tp ? String(tp) : '');
+    if (tpIn === null) return;
+    const body = { contract_id: contractId };
+    if (slIn.trim() !== '' && Number(slIn) !== sl) body.stop_loss = Number(slIn);
+    if (tpIn.trim() !== '' && Number(tpIn) !== tp) body.take_profit = Number(tpIn);
+    if (body.stop_loss === undefined && body.take_profit === undefined) { posToast('Hakuna kilichobadilishwa.', true); return; }
+    try {
+      await api('/api/admin/fx/news/limits', { method: 'POST', body: JSON.stringify(body) });
+      posToast('✅ SL/TP imebadilishwa.', true);
+    } catch (e) { posToast('❌ Imeshindwa: ' + e.message, false); }
     refreshNews();
   }
 
