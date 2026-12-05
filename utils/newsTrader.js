@@ -65,7 +65,7 @@ const DEFAULTS = {
   multiplier: 100,
   slPct: 50,          // SL = % ya stake
   tpPct: 100,         // TP = % ya stake
-  maxHoldMin: 15,     // funga kwa muda kama SL/TP hazijafikiwa
+  maxHoldMin: 15,     // funga kwa muda kama SL/TP hazijafikiwa (0 = usifunge kwa muda, SL/TP tu)
   minSurprisePct: 10, // |actual-forecast| / |forecast| kwa asilimia
   windowMin: 10,      // dirisha la dakika baada ya release ambalo bado tunaingia
   maxOpen: 2,
@@ -132,7 +132,7 @@ function tradeStatusLine(c, mode) {
 }
 
 function configSummary(c) {
-  return `Stake $${r2(c.stake)} • x${c.multiplier} • SL ${c.slPct}% • TP ${c.tpPct}% • funga kwa muda dk ${c.maxHoldMin}\n` +
+  return `Stake $${r2(c.stake)} • x${c.multiplier} • SL ${c.slPct}% • TP ${c.tpPct}% • ${c.maxHoldMin > 0 ? 'funga kwa muda dk ' + c.maxHoldMin : 'SL/TP tu (bila muda)'}\n` +
     `Kikomo: trades wazi ${c.maxOpen} • hasara ya siku $${c.maxDailyLossUsd} • surprise ya chini ${c.minSurprisePct}%\n` +
     `Habari: High${c.includeMedium ? ' + Medium' : ''} impact • Ruhusa ya REAL: ${c.allowReal ? '*IMEWASHWA*' : 'imezimwa'}`;
 }
@@ -183,7 +183,7 @@ function validateConfig(input) {
     multiplier: Number(c.multiplier),
     slPct: num(c.slPct, 'Stop Loss (%)', 10, 100),
     tpPct: num(c.tpPct, 'Take Profit (%)', 10, 500),
-    maxHoldMin: num(c.maxHoldMin, 'Muda wa juu (dakika)', 1, 120, true),
+    maxHoldMin: num(c.maxHoldMin, 'Muda wa juu (dakika; 0 = usifunge kwa muda)', 0, 120, true),
     minSurprisePct: num(c.minSurprisePct, 'Surprise ya chini (%)', 1, 500),
     windowMin: num(c.windowMin, 'Dirisha baada ya release (dakika)', 1, 30, true),
     maxOpen: num(c.maxOpen, 'Trades wazi za juu', 1, 5, true),
@@ -389,7 +389,7 @@ async function placeFor(g, ev, mode, extra = {}) {
       (lag ? `⏱️ Actual ilionekana ${lag.exact ? '' : '≤ '}${fmtLag(lag.lagSec)} baada ya release\n` : '') +
       (move ? `📈 Bei imesogea ${move.dirPct >= 0 ? '+' : ''}${move.dirPct}% kuelekea upande wa trade tangu release\n` : '') +
       `💸 Gharama ya kuingia: ~$${costUsd.toFixed(4)}${costEst ? ' (makadirio)' : ''}\n` +
-      `Funga kwa muda baada ya: dakika ${cfg.maxHoldMin}\n` +
+      (cfg.maxHoldMin > 0 ? `Funga kwa muda baada ya: dakika ${cfg.maxHoldMin}\n` : `Itafungwa na SL/TP tu (hakuna kufunga kwa muda)\n`) +
       `📊 ${ev.summary}\n🆔 ${id}\n\n⚠️ Trade ya habari — hatari kubwa. SI ushauri wa kifedha.`
   );
 }
@@ -671,8 +671,10 @@ async function trackOpenTrades(mode) {
     try {
       if (liveIds.has(id)) {
         const isMomentum = String(row.eventTitles || '').startsWith('[MOMENTUM]'); // momentum: inafungwa na SL/TP tu
-        const holdMs = Math.max(1, Number(row.maxHoldMin) || cfg.maxHoldMin) * 60000;
-        if (!isMomentum && Date.now() - Number(row.openedAt) >= holdMs) {
+        // maxHoldMin ya trade (iliyohifadhiwa wakati wa kufungua); 0 = usifunge kwa muda. Mistari ya zamani isiyo na thamani → config ya sasa.
+        const holdMin = Number.isFinite(Number(row.maxHoldMin)) && row.maxHoldMin !== null ? Number(row.maxHoldMin) : cfg.maxHoldMin;
+        const holdMs = holdMin * 60000;
+        if (!isMomentum && holdMin > 0 && Date.now() - Number(row.openedAt) >= holdMs) {
           const res = await closeContractWithPnL(id);
           await recordClose(row, { closedAt: Date.now(), sellPrice: res.sold_for, profit: res.profit, exitType: 'time' });
         }
