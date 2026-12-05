@@ -38,6 +38,7 @@ const {
   getOpenPositions,
   getClosedContractFromHistory,
   closeContractWithPnL,
+  updateContractLimits,
   getAccountMode,
   getAccountState,
   onAccountSwitched,
@@ -654,7 +655,7 @@ async function recordClose(row, { closedAt, sellPrice, profit, exitType }) {
     `${p == null ? '❔' : win ? '✅' : '❌'} *NEWS TRADE IMEFUNGWA* (${String(row.accountMode || '').toUpperCase()})\n\n` +
       `Jozi: *${row.pair}* ${row.direction}\n` +
       `Matokeo: ${p == null ? 'haijulikani' : (p >= 0 ? '+' : '-') + '$' + Math.abs(p).toFixed(2)}\n` +
-      `Sababu ya kufunga: ${exitType === 'time' ? 'muda umeisha' : exitType === 'actual_contra' ? 'actual imepingana na mwelekeo wa momentum' : exitType === 'unknown' ? 'haikupatikana kwenye historia' : 'SL/TP/mkono'}\n🆔 ${row.contractId}`
+      `Sababu ya kufunga: ${exitType === 'time' ? 'muda umeisha' : exitType === 'actual_contra' ? 'actual imepingana na mwelekeo wa momentum' : exitType === 'manual' ? 'umefunga kwa mkono (dashboard)' : exitType === 'unknown' ? 'haikupatikana kwenye historia' : 'SL/TP/mkono'}\n🆔 ${row.contractId}`
   );
 }
 
@@ -699,6 +700,36 @@ async function trackOpenTrades(mode) {
       console.error(`[newsTrader] Ufuatiliaji wa ${id} umeshindwa:`, err.message);
     }
   }
+}
+
+// ── Hatua za mkono kwa trade ya habari iliyo wazi (dashboard) ─────────────────────────────────────
+async function getOpenNewsRow(contractId) {
+  const r = await db.query('SELECT * FROM fx_news_trades WHERE contractId = ? AND closedAt IS NULL', [String(contractId)]);
+  const row = r.rows && r.rows[0];
+  if (!row) throw new Error('Hii si trade ya habari iliyo wazi (huenda imeshafungwa).');
+  return row;
+}
+
+/** Funga trade ya habari mara moja; matokeo yanarekodiwa kwa sababu "manual". */
+async function closeNewsTrade(contractId) {
+  const row = await getOpenNewsRow(contractId);
+  const res = await closeContractWithPnL(String(contractId));
+  await recordClose(row, { closedAt: Date.now(), sellPrice: res.sold_for, profit: res.profit, exitType: 'manual' });
+  return { profit: Number.isFinite(Number(res.profit)) ? r2(res.profit) : null };
+}
+
+/** Badilisha SL/TP ya trade ya habari iliyo wazi (dola). SL chanya = hasara ya juu; hasi = faida iliyofungwa. */
+async function updateNewsLimits(contractId, { stopLoss, takeProfit } = {}) {
+  const row = await getOpenNewsRow(contractId);
+  const result = await updateContractLimits(String(contractId), { stopLoss, takeProfit });
+  const sets = [];
+  const args = [];
+  if (stopLoss !== undefined && stopLoss !== null && stopLoss !== '') { sets.push('slUsd = ?'); args.push(Number(stopLoss)); }
+  if (takeProfit !== undefined && takeProfit !== null && takeProfit !== '') { sets.push('tpUsd = ?'); args.push(Number(takeProfit)); }
+  if (sets.length) await db.query(`UPDATE fx_news_trades SET ${sets.join(', ')} WHERE contractId = ?`, [...args, String(contractId)]);
+  pushDecision('info', `✏️ ${row.pair}: SL/TP imebadilishwa kwa mkono (SL ${stopLoss ?? '—'}, TP ${takeProfit ?? '—'})`);
+  await notify(`✏️ *SL/TP ya news trade imebadilishwa (Dashboard)*\n${row.pair} ${row.direction}\n${stopLoss != null && stopLoss !== '' ? `SL mpya: $${stopLoss}\n` : ''}${takeProfit != null && takeProfit !== '' ? `TP mpya: $${takeProfit}\n` : ''}🆔 ${contractId}`);
+  return result;
 }
 
 async function tick() {
@@ -937,6 +968,8 @@ module.exports = {
   getConfig: async () => { if (!cfgLoaded) await loadConfig(); return cfg; },
   setConfig,
   getStatus,
+  closeNewsTrade,
+  updateNewsLimits,
   getHistory,
   previewClear,
   clearHistory,
