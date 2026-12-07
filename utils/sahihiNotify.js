@@ -68,7 +68,7 @@ function buildText(b) {
     case 'bonus.welcome': { // arifa ya kukaribisha + link; PHP inasubiri jibu la `sent` ndipo itoe bonus
       L.push('🎁 *Karibu Sahihi!*', '');
       L.push(`✅ Zawadi yako ya *${tsh(hasNum(b.amount) ? b.amount : 2000)}* imeingia kwenye salio lako.`);
-      L.push(`⏳ Itumie ndani ya *saa ${hasNum(b.hours) ? Number(b.hours) : 24}* — ikipita, inaisha.`);
+      L.push(`⏳ Itumie ndani ya *${(()=>{const h=hasNum(b.hours)?Number(b.hours):168;return h>=48?'siku '+Math.round(h/24):'saa '+h;})()}* — ikipita, inaisha.`);
       L.push('', 'Weka sahihi kwenye PDF, hariri picha na tengeneza passport photo kwa urahisi.');
       const link = String(b.link || '').trim();
       if (/^https:\/\/[^\s]{4,200}$/.test(link)) L.push('', '👉 Anza hapa:', link);
