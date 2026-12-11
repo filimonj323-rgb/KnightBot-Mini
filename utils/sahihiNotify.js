@@ -45,7 +45,7 @@ function clean(s, n = 80) {
   return String(s == null ? '' : s).replace(/[\r\n\t*_~`]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
 }
 
-const EVENTS = ['pdf.downloaded', 'topup.success', 'topup.failed', 'bonus.admin', 'bonus.welcome'];
+const EVENTS = ['pdf.downloaded', 'topup.success', 'topup.failed', 'bonus.admin', 'bonus.welcome', 'pdf.ready'];
 const tsh = (n) => 'Tsh ' + Number(n).toLocaleString('en-US');
 const hasNum = (v) => v != null && v !== '' && Number.isFinite(Number(v));
 
@@ -72,6 +72,18 @@ function buildText(b) {
       L.push('', 'Weka sahihi kwenye PDF, hariri picha na tengeneza passport photo kwa urahisi.');
       const link = String(b.link || '').trim();
       if (/^https:\/\/[^\s]{4,200}$/.test(link)) L.push('', '👉 Anza hapa:', link);
+      break;
+    }
+    case 'pdf.ready': { // PDF ya template imetengenezwa; link ya kupakua/kulipia (inabaki wazi kwa siku chache)
+      L.push('📄 *PDF yako iko tayari!*', '');
+      if (b.title) L.push(`📝 ${clean(b.title, 100)}`);
+      if (hasNum(b.price) && Number(b.price) > 0) L.push(`💳 Gharama ya kupakua: *${tsh(b.price)}*`);
+      else L.push('🆓 Kupakua ni bure.');
+      const days = hasNum(b.days) ? Math.round(Number(b.days)) : 7;
+      L.push(`⏳ Link inafanya kazi kwa siku *${days}*.`);
+      const lnk = String(b.link || '').trim();
+      if (/^https:\/\/[^\s]{4,300}$/.test(lnk)) L.push('', '👉 Fungua, lipia (au tumia salio) kisha upakue:', lnk);
+      L.push('', 'Asante kutumia Sahihi 🙏');
       break;
     }
     case 'bonus.admin':
