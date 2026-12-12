@@ -120,21 +120,41 @@ function buildText(b) {
 }
 
 // Pakua PDF kutoka file_url (URL iliyotiwa saini na PHP). Rudisha Buffer au null (kosa lolote → tunatuma ujumbe tu).
+// Hosting za bure (InfinityFree) mara nyingine hurudisha 503 / ukurasa wa "anti-bot" mara ya kwanza, kwa hiyo tunajaribu hadi mara 3 ndani ya FILE_TIMEOUT_MS.
 let lastFileNote = '';   // sababu ya kushindwa (inarudishwa kwenye jibu → inaonekana kwenye log ya PHP)
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function fetchPdfOnce(url, timeoutMs) {
+  const ac = new AbortController(); const t = setTimeout(() => ac.abort(), Math.max(1000, timeoutMs));
+  try {
+    const r = await fetch(url, { signal: ac.signal, redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SahihiBot/1.0)', 'Accept': 'application/pdf,*/*' } });
+    const ct = String(r.headers.get('content-type') || '');
+    const html = /text\/html/i.test(ct);
+    if (!r.ok) return { note: 'http ' + r.status + (html ? ' (html — hosting inazuia bot?)' : ''), retry: r.status >= 500 || r.status === 429 || (r.status === 403 && html) };
+    const len = Number(r.headers.get('content-length') || 0);
+    if (len > MAX_FILE) return { note: 'faili kubwa', retry: false };
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (!buf.length || buf.length > MAX_FILE) return { note: 'faili tupu/kubwa', retry: !buf.length };
+    if (buf.slice(0, 1024).indexOf('%PDF-') === -1) {
+      const anti = /aes\.js|__test|slowAES/i.test(buf.slice(0, 4000).toString('latin1'));
+      return { note: anti ? 'hosting anti-bot (i=1 haikupita)' : 'si PDF (' + (ct || '?') + ') — hosting inazuia bot?', retry: html || anti };
+    }
+    return { buf };
+  } catch (e) { return { note: 'kosa: ' + (e && e.name === 'AbortError' ? 'muda umeisha' : (e && e.message || e)), retry: true }; }
+  finally { clearTimeout(t); }
+}
 async function fetchPdf(url) {
   lastFileNote = '';
   if (!/^https?:\/\/[^\s]{4,600}$/.test(String(url || ''))) { lastFileNote = 'file_url batili'; return null; }
-  const ac = new AbortController(); const t = setTimeout(() => ac.abort(), FILE_TIMEOUT_MS);
-  try {
-    const r = await fetch(url, { signal: ac.signal, redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SahihiBot/1.0)', 'Accept': 'application/pdf,*/*' } });
-    if (!r.ok) { lastFileNote = 'http ' + r.status; console.warn('[sahihiNotify] file_url', r.status); return null; }
-    const len = Number(r.headers.get('content-length') || 0);
-    if (len > MAX_FILE) { lastFileNote = 'faili kubwa'; return null; }
-    const buf = Buffer.from(await r.arrayBuffer());
-    if (!buf.length || buf.length > MAX_FILE) { lastFileNote = 'faili tupu/kubwa'; return null; }
-    if (buf.slice(0, 1024).indexOf('%PDF-') === -1) { lastFileNote = 'si PDF (' + (r.headers.get('content-type') || '?') + ') — hosting inazuia bot?'; console.warn('[sahihiNotify] file_url si PDF:', lastFileNote); return null; }
-    return buf;
-  } catch (e) { lastFileNote = 'kosa: ' + (e && e.message || e); console.warn('[sahihiNotify] file_url', lastFileNote); return null; } finally { clearTimeout(t); }
+  const t0 = Date.now();
+  for (let n = 1; n <= 3; n++) {
+    const r = await fetchPdfOnce(url, FILE_TIMEOUT_MS - (Date.now() - t0));
+    if (r.buf) return r.buf;
+    lastFileNote = r.note + (n > 1 ? ' (majaribio ' + n + ')' : '');
+    console.warn('[sahihiNotify] file_url', lastFileNote);
+    if (!r.retry || n === 3 || FILE_TIMEOUT_MS - (Date.now() - t0) < 3000) return null;
+    await sleep(1200 * n);
+  }
+  return null;
 }
 const safeName = (n) => (clean(n, 90).replace(/[\\/:"<>|?]/g, '') || 'sahihi').replace(/\.pdf$/i, '') + '.pdf';
 
