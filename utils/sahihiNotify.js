@@ -45,7 +45,9 @@ function clean(s, n = 80) {
   return String(s == null ? '' : s).replace(/[\r\n\t*_~`]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
 }
 
-const EVENTS = ['pdf.downloaded', 'topup.success', 'topup.failed', 'bonus.admin', 'bonus.welcome', 'pdf.ready'];
+const EVENTS = ['pdf.downloaded', 'topup.success', 'topup.failed', 'bonus.admin', 'bonus.welcome', 'pdf.ready', 'pdf.paid'];
+const MAX_FILE = 10 * 1024 * 1024;   // PDF isizidi MB 10
+const FILE_TIMEOUT_MS = 20000;
 const tsh = (n) => 'Tsh ' + Number(n).toLocaleString('en-US');
 const hasNum = (v) => v != null && v !== '' && Number.isFinite(Number(v));
 
@@ -75,14 +77,27 @@ function buildText(b) {
       break;
     }
     case 'pdf.ready': { // PDF ya template imetengenezwa; link ya kupakua/kulipia (inabaki wazi kwa siku chache)
+      const priced = hasNum(b.price) && Number(b.price) > 0;
       L.push('📄 *PDF yako iko tayari!*', '');
       if (b.title) L.push(`📝 ${clean(b.title, 100)}`);
-      if (hasNum(b.price) && Number(b.price) > 0) L.push(`💳 Gharama ya kupakua: *${tsh(b.price)}*`);
+      if (priced) L.push(`💳 Gharama ya kupakua: *${tsh(b.price)}*`);
       else L.push('🆓 Kupakua ni bure.');
+      if (!b.attached) { /* hakuna PDF iliyoambatishwa: link tu */ }
+      else if (priced && b.file_kind === 'watermarked') L.push('🔖 PDF iliyoambatishwa ni nakala ya majaribio yenye alama ya maji. Ukishalipa, utatumiwa PDF safi hapa hapa.');
+      else if (b.file_kind === 'clean') L.push('📎 PDF yako imeambatishwa.');
       const days = hasNum(b.days) ? Math.round(Number(b.days)) : 7;
       L.push(`⏳ Link inafanya kazi kwa siku *${days}*.`);
       const lnk = String(b.link || '').trim();
-      if (/^https:\/\/[^\s]{4,300}$/.test(lnk)) L.push('', '👉 Fungua, lipia (au tumia salio) kisha upakue:', lnk);
+      if (/^https:\/\/[^\s]{4,300}$/.test(lnk)) L.push('', priced ? '👉 Fungua, lipia (au tumia salio) kisha upakue:' : '👉 Link ya kupakua:', lnk);
+      L.push('', 'Asante kutumia Sahihi 🙏');
+      break;
+    }
+    case 'pdf.paid': { // malipo yamethibitishwa → PDF safi
+      L.push('✅ *Malipo yamepokelewa — asante!*', '');
+      if (b.title) L.push(`📝 ${clean(b.title, 100)}`);
+      L.push(b.attached ? '📎 Hii hapa PDF yako safi (bila alama ya maji).' : '📎 PDF yako safi (bila alama ya maji) iko tayari — ipakue kupitia link hapa chini.');
+      const lnk = String(b.link || '').trim();
+      if (/^https:\/\/[^\s]{4,300}$/.test(lnk)) L.push('', '👉 Link ya kurudi kuipakua:', lnk);
       L.push('', 'Asante kutumia Sahihi 🙏');
       break;
     }
@@ -103,6 +118,22 @@ function buildText(b) {
   }
   return L.join('\n');
 }
+
+// Pakua PDF kutoka file_url (URL iliyotiwa saini na PHP). Rudisha Buffer au null (kosa lolote → tunatuma ujumbe tu).
+async function fetchPdf(url) {
+  if (!/^https?:\/\/[^\s]{4,600}$/.test(String(url || ''))) return null;
+  const ac = new AbortController(); const t = setTimeout(() => ac.abort(), FILE_TIMEOUT_MS);
+  try {
+    const r = await fetch(url, { signal: ac.signal });
+    if (!r.ok) return null;
+    const len = Number(r.headers.get('content-length') || 0);
+    if (len > MAX_FILE) return null;
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (!buf.length || buf.length > MAX_FILE || buf.slice(0, 1024).indexOf('%PDF-') === -1) return null;
+    return buf;
+  } catch { return null; } finally { clearTimeout(t); }
+}
+const safeName = (n) => (clean(n, 90).replace(/[\\/:"<>|?]/g, '') || 'sahihi').replace(/\.pdf$/i, '') + '.pdf';
 
 async function handle(rawBody, headers, { sock = global.currentSock, now = Date.now() } = {}) {
   const v = verify(rawBody, headers, now);
@@ -132,7 +163,11 @@ async function handle(rawBody, headers, { sock = global.currentSock, now = Date.
       if (!r || !r[0] || !r[0].exists) return { status: 200, body: { ok: true, sent: false, reason: 'not_on_whatsapp' } };
       jid = r[0].jid || jid;
     }
-    await sock.sendMessage(jid, { text: buildText(b) });
+    const pdf = (b.event === 'pdf.ready' || b.event === 'pdf.paid') && b.file_url ? await fetchPdf(b.file_url) : null;
+    b.attached = !!pdf;   // maneno ya ujumbe yategemee kama PDF imeambatishwa kweli
+    const text = buildText(b);
+    if (pdf) await sock.sendMessage(jid, { document: pdf, mimetype: 'application/pdf', fileName: safeName(b.file_name || b.title), caption: text });
+    else await sock.sendMessage(jid, { text });   // hakuna PDF (au imeshindwa kupakuliwa) → ujumbe wenye link tu
   } catch (e) {
     return { status: 502, body: { ok: false, error: 'Kutuma kumeshindwa: ' + (e.message || e) } };
   }
@@ -142,4 +177,4 @@ async function handle(rawBody, headers, { sock = global.currentSock, now = Date.
   return { status: 200, body: { ok: true, sent: true } };
 }
 
-module.exports = { EVENTS, handle, verify, sign, normalizePhone, buildText };
+module.exports = { EVENTS, handle, verify, sign, normalizePhone, buildText, fetchPdf };
