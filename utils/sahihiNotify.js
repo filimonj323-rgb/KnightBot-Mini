@@ -123,10 +123,27 @@ function buildText(b) {
 // Hosting za bure (InfinityFree) mara nyingine hurudisha 503 / ukurasa wa "anti-bot" mara ya kwanza, kwa hiyo tunajaribu hadi mara 3 ndani ya FILE_TIMEOUT_MS.
 let lastFileNote = '';   // sababu ya kushindwa (inarudishwa kwenye jibu → inaonekana kwenye log ya PHP)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// InfinityFree: ukurasa wa "anti-bot" una a/b/c (hex) — cookie __test = AES-128-CBC decrypt(c, key=a, iv=b) kwa hex. Kivinjari hufanya hivi kwa JS; bot inafanya kwa crypto.
+const cookieByOrigin = new Map();
+function solveAntiBot(html) {
+  try {
+    const nums = [...String(html).matchAll(/toNumbers\("([0-9a-fA-F]+)"\)/g)].map((m) => Buffer.from(m[1], 'hex'));
+    if (nums.length < 3) return null;
+    const [a, b, c] = nums;
+    if (a.length !== 16 || b.length !== 16 || !c.length || c.length % 16) return null;
+    const d = crypto.createDecipheriv('aes-128-cbc', a, b); d.setAutoPadding(false);
+    return Buffer.concat([d.update(c), d.final()]).toString('hex');
+  } catch { return null; }
+}
+const originOf = (u) => { try { return new URL(u).origin; } catch { return ''; } };
+
 async function fetchPdfOnce(url, timeoutMs) {
   const ac = new AbortController(); const t = setTimeout(() => ac.abort(), Math.max(1000, timeoutMs));
   try {
-    const r = await fetch(url, { signal: ac.signal, redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SahihiBot/1.0)', 'Accept': 'application/pdf,*/*' } });
+    const headers = { 'User-Agent': 'Mozilla/5.0 (compatible; SahihiBot/1.0)', 'Accept': 'application/pdf,*/*' };
+    const ck = cookieByOrigin.get(originOf(url)); if (ck) headers['Cookie'] = '__test=' + ck;
+    const r = await fetch(url, { signal: ac.signal, redirect: 'follow', headers });
     const ct = String(r.headers.get('content-type') || '');
     const html = /text\/html/i.test(ct);
     if (!r.ok) return { note: 'http ' + r.status + (html ? ' (html — hosting inazuia bot?)' : ''), retry: r.status >= 500 || r.status === 429 || (r.status === 403 && html) };
@@ -135,8 +152,14 @@ async function fetchPdfOnce(url, timeoutMs) {
     const buf = Buffer.from(await r.arrayBuffer());
     if (!buf.length || buf.length > MAX_FILE) return { note: 'faili tupu/kubwa', retry: !buf.length };
     if (buf.slice(0, 1024).indexOf('%PDF-') === -1) {
-      const anti = /aes\.js|__test|slowAES/i.test(buf.slice(0, 4000).toString('latin1'));
-      return { note: anti ? 'hosting anti-bot (i=1 haikupita)' : 'si PDF (' + (ct || '?') + ') — hosting inazuia bot?', retry: html || anti };
+      const txt = buf.slice(0, 6000).toString('latin1');
+      const anti = /aes\.js|__test|slowAES/i.test(txt);
+      if (anti) {
+        const hex = solveAntiBot(txt);
+        if (hex) { cookieByOrigin.set(originOf(url), hex); return { note: 'anti-bot imetatuliwa, inajaribu tena', retry: true, now: true }; }
+        cookieByOrigin.delete(originOf(url));
+      }
+      return { note: anti ? 'hosting anti-bot (imeshindwa kutatua)' : 'si PDF (' + (ct || '?') + ') — hosting inazuia bot?', retry: html || anti };
     }
     return { buf };
   } catch (e) { return { note: 'kosa: ' + (e && e.name === 'AbortError' ? 'muda umeisha' : (e && e.message || e)), retry: true }; }
@@ -152,7 +175,7 @@ async function fetchPdf(url) {
     lastFileNote = r.note + (n > 1 ? ' (majaribio ' + n + ')' : '');
     console.warn('[sahihiNotify] file_url', lastFileNote);
     if (!r.retry || n === 3 || FILE_TIMEOUT_MS - (Date.now() - t0) < 3000) return null;
-    await sleep(1200 * n);
+    if (!r.now) await sleep(1200 * n);   // anti-bot imetatuliwa → jaribu mara moja kwa cookie mpya
   }
   return null;
 }
