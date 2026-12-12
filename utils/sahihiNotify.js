@@ -120,18 +120,21 @@ function buildText(b) {
 }
 
 // Pakua PDF kutoka file_url (URL iliyotiwa saini na PHP). Rudisha Buffer au null (kosa lolote → tunatuma ujumbe tu).
+let lastFileNote = '';   // sababu ya kushindwa (inarudishwa kwenye jibu → inaonekana kwenye log ya PHP)
 async function fetchPdf(url) {
-  if (!/^https?:\/\/[^\s]{4,600}$/.test(String(url || ''))) return null;
+  lastFileNote = '';
+  if (!/^https?:\/\/[^\s]{4,600}$/.test(String(url || ''))) { lastFileNote = 'file_url batili'; return null; }
   const ac = new AbortController(); const t = setTimeout(() => ac.abort(), FILE_TIMEOUT_MS);
   try {
-    const r = await fetch(url, { signal: ac.signal });
-    if (!r.ok) return null;
+    const r = await fetch(url, { signal: ac.signal, redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SahihiBot/1.0)', 'Accept': 'application/pdf,*/*' } });
+    if (!r.ok) { lastFileNote = 'http ' + r.status; console.warn('[sahihiNotify] file_url', r.status); return null; }
     const len = Number(r.headers.get('content-length') || 0);
-    if (len > MAX_FILE) return null;
+    if (len > MAX_FILE) { lastFileNote = 'faili kubwa'; return null; }
     const buf = Buffer.from(await r.arrayBuffer());
-    if (!buf.length || buf.length > MAX_FILE || buf.slice(0, 1024).indexOf('%PDF-') === -1) return null;
+    if (!buf.length || buf.length > MAX_FILE) { lastFileNote = 'faili tupu/kubwa'; return null; }
+    if (buf.slice(0, 1024).indexOf('%PDF-') === -1) { lastFileNote = 'si PDF (' + (r.headers.get('content-type') || '?') + ') — hosting inazuia bot?'; console.warn('[sahihiNotify] file_url si PDF:', lastFileNote); return null; }
     return buf;
-  } catch { return null; } finally { clearTimeout(t); }
+  } catch (e) { lastFileNote = 'kosa: ' + (e && e.message || e); console.warn('[sahihiNotify] file_url', lastFileNote); return null; } finally { clearTimeout(t); }
 }
 const safeName = (n) => (clean(n, 90).replace(/[\\/:"<>|?]/g, '') || 'sahihi').replace(/\.pdf$/i, '') + '.pdf';
 
@@ -174,7 +177,7 @@ async function handle(rawBody, headers, { sock = global.currentSock, now = Date.
   if (ref) seenRefs.set(ref, now);
   lastByPhone.set(phone + '|' + b.event, now);
   globalHits.push(now);
-  return { status: 200, body: { ok: true, sent: true } };
+  return { status: 200, body: { ok: true, sent: true, file: b.file_url ? (b.attached ? 'attached' : 'failed: ' + lastFileNote) : 'none' } };
 }
 
 module.exports = { EVENTS, handle, verify, sign, normalizePhone, buildText, fetchPdf };
