@@ -45,7 +45,7 @@ function clean(s, n = 80) {
   return String(s == null ? '' : s).replace(/[\r\n\t*_~`]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
 }
 
-const EVENTS = ['pdf.downloaded', 'topup.success', 'topup.failed', 'bonus.admin', 'bonus.welcome', 'pdf.ready', 'pdf.paid'];
+const EVENTS = ['pdf.downloaded', 'topup.success', 'topup.failed', 'bonus.admin', 'bonus.welcome', 'pdf.ready', 'pdf.paid', 'family.birthday'];
 const MAX_FILE = 10 * 1024 * 1024;   // PDF isizidi MB 10
 const FILE_TIMEOUT_MS = 20000;
 const tsh = (n) => 'Tsh ' + Number(n).toLocaleString('en-US');
@@ -107,6 +107,13 @@ function buildText(b) {
       bal();
       L.push('', 'Karibu ufurahie huduma za Sahihi 💚');
       break;
+    case 'family.birthday': { // siku ya kuzaliwa ya mwanafamilia: PHP inatuma `text` kamili; bila hiyo tunajenga ujumbe rahisi kutoka kwenye data
+      const t = String(b.text == null ? '' : b.text).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').trim().slice(0, 1500);
+      if (t) { L.push(t); break; }
+      if (b.kind === 'self') L.push(`🎂 *Heri ya siku ya kuzaliwa${b.name ? ', ' + clean(b.name, 40).split(' ')[0] : ''}!* 🎉`, '', 'Tunakutakia afya njema na baraka tele. 💐');
+      else { const n = Array.isArray(b.names) ? b.names.map((x) => clean(x, 60)).filter(Boolean).slice(0, 15) : []; L.push('🎉 *Leo ni siku ya kuzaliwa!*', '', ...(n.length ? n.map((x) => '🎂 ' + x) : ['🎂 Mwanafamilia wetu']), '', 'Tumtumie salamu na maombi mema. 💐'); }
+      break;
+    }
     default: { // pdf.downloaded
       L.push('✅ *PDF yako iko tayari!*', '');
       if (b.title) L.push(`📄 ${clean(b.title, 100)}`);
