@@ -115,7 +115,7 @@ function buildText(b) {
       break;
     }
     case 'family.memorial': { // kumbukizi ya kifo cha mwanafamilia: PHP inatuma `text` kamili; bila hiyo tunajenga ujumbe rahisi kutoka kwenye `names`
-      const t = String(b.text == null ? '' : b.text).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').trim().slice(0, 4000);
+      const t = String(b.text == null ? '' : b.text).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').trim().slice(0, 6000);
       if (t) { L.push(t); break; }
       const n = Array.isArray(b.names) ? b.names.map((x) => clean(x, 60)).filter(Boolean).slice(0, 15) : [];
       L.push('🕊️ *Kumbukizi ya kifo*', '', ...(n.length ? n.map((x) => '🕯️ ' + x) : ['🕯️ Ndugu yetu aliyetutangulia']), '', 'Tumkumbuke katika sala. Roho yake ipumzike kwa amani. 🙏');
