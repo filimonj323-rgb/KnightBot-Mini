@@ -1163,6 +1163,10 @@ function scheduleNextPing() {
 pingFamilySite(); // ping ya kwanza mara moja bot inapoanza (haisubiri random delay)
 // ===== MWISHO WA KEEP-ALIVE PINGER =====
 
+// ===== SAHIHI CRON: kuendesha arifa za familia kila dakika 1 (inapita ulinzi wa JS wa InfinityFree) =====
+try { require('./utils/sahihiCron').start(); } catch (e) { console.error('[sahihiCron] imeshindwa kuanza:', e.message); }
+// ===== MWISHO WA SAHIHI CRON =====
+
 // ===== AUTO-BACKUP: kupokea backup (PUSH) kutoka InfinityFree na kuituma WhatsApp =====
 // Sababu: InfinityFree ina ulinzi wa JS anti-bot unaozuia ombi la moja kwa moja
 // (fetch/curl) kwenda kwao. Badala ya bot ku-"omba" (pull) backup, sasa InfinityFree
