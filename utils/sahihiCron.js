@@ -5,14 +5,15 @@
 // ukurasa wa "JavaScript" unatatuliwa hapa hapa (AES), kisha ombi linarudiwa na cookie sahihi.
 //
 // Matumizi: weka mstari huu MARA MOJA kwenye faili kuu ya bot (index.js) baada ya bot kuanza:
-//     require('./utils/sahihiCron').start();
+//     require('./utils/sahihiCron').start();      (tayari imewekwa kwenye index.js)
 // Kujaribu mara moja bila bot:   SAHIHI_CRON_URL="https://SITE/cron_tick.php?k=TOKEN" node utils/sahihiCron.js
-// Inahitaji Node 18 au zaidi (fetch iliyojengewa).
+// Inatumia fetch ya Node 18+, au node-fetch (iliyopo kwenye bot) kwa Node ya zamani.
 
 const crypto = require('crypto');
+const fetchFn = typeof fetch === 'function' ? fetch : require('node-fetch');   // Node 18+ ina fetch; vinginevyo tumia node-fetch (bot tayari inayo)
 
 // URL kamili ya cron kutoka chini ya ukurasa wa cron_tick.php (ile yenye ?k=...). Inaweza pia kuwekwa kwa mazingira: SAHIHI_CRON_URL
-const CRON_URL = process.env.SAHIHI_CRON_URL || 'https://rusimbamangafamily.kesug.com/cron_tick.php?k=https://rusimbamangafamily.kesug.com/cron_tick.php?k=9d70a0726ddaf379f5bb3ea154defb5d';
+const CRON_URL = process.env.SAHIHI_CRON_URL || 'https://rusimbamangafamily.kesug.com/cron_tick.php?k=WEKA_TOKEN_HAPA';
 const EVERY_MS = 60 * 1000;
 
 const CHALLENGE = /a=toNumbers\("([0-9a-f]+)"\)\s*,\s*b=toNumbers\("([0-9a-f]+)"\)\s*,\s*c=toNumbers\("([0-9a-f]+)"\)/i;
@@ -30,11 +31,14 @@ function solve(html) {  // AES-128-CBC bila padding, matokeo kwa hex = thamani y
 
 async function get(url, ck) {
     const u = url + (url.includes('?') ? '&' : '?') + 'i=1';
-    const res = await fetch(u, {
-        headers: { 'User-Agent': 'SahihiCron/1.0', ...(ck ? { Cookie: '__test=' + ck } : {}) },
-        signal: AbortSignal.timeout(70000),
-    });
-    return { status: res.status, text: await res.text() };
+    const ac = new AbortController(), timer = setTimeout(() => ac.abort(), 70000);
+    try {
+        const res = await fetchFn(u, {
+            headers: { 'User-Agent': 'SahihiCron/1.0', ...(ck ? { Cookie: '__test=' + ck } : {}) },
+            signal: ac.signal,
+        });
+        return { status: res.status, text: await res.text() };
+    } finally { clearTimeout(timer); }
 }
 
 async function pingOnce(url = CRON_URL) {
