@@ -13,7 +13,7 @@ const crypto = require('crypto');
 const fetchFn = typeof fetch === 'function' ? fetch : require('node-fetch');   // Node 18+ ina fetch; vinginevyo tumia node-fetch (bot tayari inayo)
 
 // URL kamili ya cron kutoka chini ya ukurasa wa cron_tick.php (ile yenye ?k=...). Inaweza pia kuwekwa kwa mazingira: SAHIHI_CRON_URL
-const CRON_URL = process.env.SAHIHI_CRON_URL || 'https://rusimbamangafamily.kesug.com/cron_tick.php?k=https://rusimbamangafamily.kesug.com/cron_tick.php?k=9d70a0726ddaf379f5bb3ea154defb5d';
+const CRON_URL = process.env.SAHIHI_CRON_URL || 'https://rusimbamangafamily.kesug.com/cron_tick.php?k=WEKA_TOKEN_HAPA';
 const EVERY_MS = 60 * 1000;
 
 const CHALLENGE = /a=toNumbers\("([0-9a-f]+)"\)\s*,\s*b=toNumbers\("([0-9a-f]+)"\)\s*,\s*c=toNumbers\("([0-9a-f]+)"\)/i;
@@ -41,12 +41,21 @@ async function get(url, ck) {
     } finally { clearTimeout(timer); }
 }
 
-async function pingOnce(url = CRON_URL) {
+const show = (t) => String(t).replace(/\s+/g, ' ').slice(0, 300);
+async function pingOnce(url = CRON_URL, debug = false) {
+    const log = (...a) => { if (debug) console.log('  ›', ...a); };
+    log('Hatua 1: ombi la kwanza', cookie ? '(na cookie iliyohifadhiwa)' : '(bila cookie)');
     let r = await get(url, cookie);
+    log('Jibu: HTTP', r.status, '| urefu', r.text.length, '| mwanzo:', show(r.text));
     if (CHALLENGE.test(r.text)) {                      // ukurasa wa ulinzi: tatua kisha jaribu tena
+        log('Ukurasa wa ulinzi umetambuliwa — inatatua...');
         cookie = solve(r.text);
         if (!cookie) throw new Error('Imeshindwa kutatua ukurasa wa ulinzi wa hosting');
+        log('Cookie __test =', cookie);
         r = await get(url, cookie);
+        log('Hatua 2 (na cookie): HTTP', r.status, '| urefu', r.text.length, '| mwanzo:', show(r.text));
+    } else if (!/^\s*\{/.test(r.text)) {
+        log('Jibu si JSON wala ukurasa wa ulinzi unaojulikana (muundo mpya?)');
     }
     let j = null;
     try { j = JSON.parse(r.text); } catch (e) { /* si JSON */ }
@@ -80,5 +89,6 @@ function start() {
 module.exports = { start, pingOnce, solve };
 
 if (require.main === module) {   // node utils/sahihiCron.js  → jaribio la mara moja
-    pingOnce().then(j => { console.log('SAWA:', JSON.stringify(j).slice(0, 400)); }).catch(e => { console.error('KOSA:', e.message); process.exit(1); });
+    console.log('URL:', CRON_URL.replace(/k=[0-9a-f]{6}[0-9a-f]*/i, m => m.slice(0, 8) + '…'));
+    pingOnce(CRON_URL, true).then(j => { console.log('SAWA:', JSON.stringify(j).slice(0, 400)); }).catch(e => { console.error('KOSA:', e.message); process.exit(1); });
 }
